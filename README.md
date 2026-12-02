@@ -30,6 +30,31 @@ A fast workflow focused all-in-one desktop tool for sorting photo collections: b
 
 ## Getting started
 
+There are two ways to run I.O.T: download a ready-made program, or run it from source with Python.
+
+### Ready-made programs (no Python needed)
+
+Each [release](https://github.com/Santaros4/IOT/releases) has programs for **Windows**, **Linux** and **macOS (Apple Silicon)**, built automatically by GitHub from that release's code. Unzip and run `IOT.exe` (Windows), `IOT` (Linux) or `IOT.app` (macOS). HEIC / HEIF photos and the Recycle Bin option are included.
+
+> [!WARNING]
+> These programs are provided **for convenience only**. They are **not code-signed** (signing certificates cost money every year), so Windows SmartScreen, macOS Gatekeeper and some antivirus programs may warn that they're from an unknown publisher or flag them as untrustworthy. That's because of the missing signature, not because anything is wrong with them, but if you'd rather not take that on trust, check the download (below) or run I.O.T from source instead, which needs no executable at all.
+>
+> - **Windows:** on the SmartScreen warning, choose *More info* → *Run anyway*.
+> - **macOS:** the first time, right-click `IOT.app` → *Open*, or on macOS 15 and later open it once, then go to *System Settings* → *Privacy & Security* → *Open Anyway*. Intel Macs: run from source.
+> - **Linux:** you may need to make it executable first: `chmod +x IOT/IOT`.
+
+**Checking a download.** Every file in a release comes with a GitHub *build attestation*: a signed record, kept by GitHub, saying exactly which workflow and which commit of this repository built it. With the [GitHub CLI](https://cli.github.com/) installed:
+
+```bash
+gh attestation verify IOT-v2.2.0-Windows.zip --repo Santaros4/IOT
+```
+
+(Use the name of the file you downloaded.) If the file was built here and hasn't been changed since, it reports a successful verification and the commit it came from; anything else fails. `SHA256SUMS.txt` in each release lists the files' checksums too.
+
+Settings and the logs are kept next to the program (on macOS: `~/Library/Application Support/IOT`). The macOS app opens your *Pictures* folder as the hub; on every platform you can drag a folder onto the window to switch.
+
+### Running from source
+
 **Requirements:** Python 3 (>=3.13, Install before proceeding below), [PySide6](https://pypi.org/project/PySide6/) (the Qt window toolkit) and [Pillow](https://pypi.org/project/pillow/). Drag and drop works on every platform with nothing extra to install.
 
 ```bash
@@ -352,10 +377,9 @@ Settings are saved in `iot_settings.json` next to `iot.pyw`. If several I.O.T wi
 | In the hub (hidden) | `.thumbs_cache\` | Thumbnail cache. Deleted when I.O.T closes while *Cache Deletion* is ticked (the default); untick it to keep the cache, so folders you've opened before load faster. A kept cache is trimmed when it grows past ~3 GB |
 | In the hub (hidden) | `.iot_recycle\` | Deleted pictures and resize originals, until I.O.T closes |
 | In the hub (hidden) | `.iot_tags.json` | Folder tags |
-
 | Next to `iot.pyw` | `iot_crash.log` | Only if something goes wrong: the error and your system details, to send back with a bug report |
 
-If the folder `iot.pyw` is in can't be written to, these files go to `%APPDATA%\IOT` (Windows),
+With a ready-made program, "next to `iot.pyw`" means next to the program (macOS: always the folder below). If the folder `iot.pyw` is in can't be written to, these files go to `%APPDATA%\IOT` (Windows),
 `~/Library/Application Support/IOT` (macOS) or `~/.config/IOT` (Linux) instead.
 
 Project layout:

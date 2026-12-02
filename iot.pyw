@@ -48,7 +48,10 @@ if sys.stdout is None or sys.stderr is None:
         return ""
     _builtins.input = _gui_input
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+# A packaged build (PyInstaller, made by the release workflow) unpacks its code into a temporary folder, so "next to
+# the program" means next to the executable there, not next to this file.
+FROZEN = getattr(sys, "frozen", False)
+SCRIPT_DIR = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
 # Our own modules live in the 'scripts' folder next to this file (keeps this folder down to a few items)
 SCRIPTS_DIR = os.path.join(SCRIPT_DIR, "scripts")
 sys.path.insert(0, SCRIPTS_DIR)
@@ -112,6 +115,11 @@ iot_history.hide_path(os.path.join(SCRIPTS_DIR, "__pycache__"))  # Python's comp
 def _resolve_config_dir():
     """Config and log live next to the script; if that folder is read-only, use the platform's usual place
     (%APPDATA%\\IOT on Windows, ~/Library/Application Support/IOT on macOS, ~/.config/IOT on Linux)."""
+    if FROZEN and sys.platform == "darwin":
+        # Inside a macOS .app: writing into the bundle would change it (and macOS may run it from a read-only copy)
+        path = iot_platform.fallback_config_dir()
+        os.makedirs(path, exist_ok=True)
+        return path
     try:
         probe = os.path.join(SCRIPT_DIR, ".iot_write_test")
         with open(probe, "w"):
@@ -1201,9 +1209,14 @@ class ImageOrganizationToolkit(QMainWindow):
             return os.path.abspath(sys.argv[1])
         # 2. The folder OneCommander launched us from
         active_working_dir = os.path.abspath(os.getcwd())
-        if os.path.isdir(active_working_dir) and "onecommander" not in active_working_dir.lower():
+        launched_from_finder = FROZEN and sys.platform == "darwin" and active_working_dir == "/"
+        if (os.path.isdir(active_working_dir) and "onecommander" not in active_working_dir.lower()
+                and not launched_from_finder):
             return active_working_dir
-        # 3. The script's own folder (e.g. launched from Thonny)
+        # 3. The script's own folder (e.g. launched from Thonny); a macOS app lives in Applications, so Pictures
+        if FROZEN and sys.platform == "darwin":
+            pictures = os.path.expanduser("~/Pictures")
+            return pictures if os.path.isdir(pictures) else os.path.expanduser("~")
         return SCRIPT_DIR
 
     def load_settings(self):
@@ -4059,6 +4072,8 @@ def main():
         app = create_app()
         window = ImageOrganizationToolkit()
         window.showMaximized()
+        if os.environ.get("IOT_SELFTEST"):   # the release workflow's check that a packaged build starts
+            QTimer.singleShot(int(float(os.environ["IOT_SELFTEST"]) * 1000), window.close)
         code = app.exec()
         # Everything was saved and cleaned up when the window closed. Destroy the windows, then leave straight
         # away: Python's own shutdown, tearing down Qt objects while worker threads are still alive, can crash,

@@ -1,8 +1,13 @@
 # Builds a release whenever a version tag is pushed, e.g.:
 #   git tag v1.0.0
 #   git push origin v1.0.0
-# The release gets a zip of the program (ready to run with `python iot.pyw`) and notes listing the
-# changes since the previous release.
+# The release gets:
+#   * a zip of the program (ready to run with `python iot.pyw`)
+#   * stand-alone programs for Windows, Linux and macOS (Apple Silicon), made with PyInstaller - no Python needed
+#   * SHA256SUMS.txt, and a GitHub build attestation for every file, so anyone can check a download was built here
+#     from the tagged code:  gh attestation verify <file> --repo <owner>/<repo>
+#   * notes listing the changes since the previous release.
+# If any build fails, nothing is published (fix it, delete the tag, push it again).
 
 name: Release
 
@@ -11,11 +16,25 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write   # needed to create the release
+  contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  build:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+          - os: ubuntu-22.04        # the oldest supported Ubuntu: the program then runs on older Linux too (glibc)
+            label: Linux
+          - os: macos-latest        # Apple Silicon
+            label: macOS
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Get the tagged code
         uses: actions/checkout@v4
@@ -29,17 +48,101 @@ jobs:
         run: |
           python -c "import ast, glob; [ast.parse(open(f, encoding='utf-8').read(), f) for f in ['iot.pyw'] + glob.glob('scripts/*.py')]"
 
+      - name: Install the build tools
+        # pillow-heif (HEIC / HEIF) and send2trash (Recycle Bin option) are optional when running from source;
+        # the stand-alone programs include them.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller PySide6 pillow pillow-heif send2trash
+
+      - name: Linux libraries Qt needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0
+
+      - name: Build
+        run: |
+          python -m PyInstaller iot.pyw --name IOT --windowed --noconfirm --clean \
+            --paths scripts \
+            --exclude-module tkinter \
+            --osx-bundle-identifier io.github.santaros4.iot
+          # onedir on every platform: starts quickly (a single-file build unpacks ~100 MB on every start)
+
+      - name: Check the program starts and closes cleanly
+        env:
+          QT_QPA_PLATFORM: offscreen   # no screen on the build machines
+          IOT_SELFTEST: "4"            # I.O.T closes its own window after 4 s
+        run: |
+          mkdir -p selftest/hub && python -c "from PIL import Image; Image.new('RGB', (64, 48), 'teal').save('selftest/hub/a.jpg')"
+          case "$RUNNER_OS" in
+            Windows) exe="dist/IOT/IOT.exe"; folder="dist/IOT" ;;
+            macOS)   exe="dist/IOT.app/Contents/MacOS/IOT"; folder="$HOME/Library/Application Support/IOT" ;;
+            *)       exe="dist/IOT/IOT"; folder="dist/IOT" ;;
+          esac
+          code=0
+          python -c "import os, subprocess, sys; sys.exit(subprocess.run([os.path.abspath(sys.argv[1])] + sys.argv[2:], timeout=90).returncode)" \
+            "$exe" "$PWD/selftest/hub" || code=$?
+          echo "exit code $code"
+          if [ -s "$folder/iot_crash.log" ]; then cat "$folder/iot_crash.log"; exit 1; fi   # (always made, empty when fine)
+          [ "$code" = 0 ] && [ -f "$folder/iot_settings.json" ] || exit 1
+          rm -f "$folder"/iot_settings.json "$folder"/iot_change_log.txt "$folder"/iot_crash.log   # don't ship these
+
       - name: Package
+        run: |
+          name="IOT-${GITHUB_REF_NAME}-${{ matrix.label }}"
+          mkdir -p out
+          case "$RUNNER_OS" in
+            Windows) cp README.md LICENSE dist/IOT/ && (cd dist && 7z a -tzip -bd "../out/${name}.zip" IOT >/dev/null) ;;
+            macOS)   ditto -c -k --keepParent dist/IOT.app "out/${name}.zip" ;;   # keeps the app's links and signature
+            *)       cp README.md LICENSE dist/IOT/ && tar -C dist -czf "out/${name}.tar.gz" IOT ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.label }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 1   # only needed until the release job has collected them
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the release
+      id-token: write       # sign the attestations
+      attestations: write   # store them
+    steps:
+      - name: Get the tagged code
+        uses: actions/checkout@v4
+
+      - name: Source zip
         run: |
           name="IOT-${GITHUB_REF_NAME}"
           mkdir -p "dist/${name}"
           cp -r iot.pyw scripts docs README.md LICENSE "dist/${name}/"
-          cd dist && zip -r -q "${name}.zip" "${name}"
+          (cd dist && zip -r -q "${name}.zip" "${name}")
+          mkdir -p release && mv "dist/${name}.zip" release/
+
+      - name: Collect the builds
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: build-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Attest where the files came from
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "release/*"
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "dist/IOT-${GITHUB_REF_NAME}.zip" \
+          gh release create "${GITHUB_REF_NAME}" release/* \
             --title "I.O.T ${GITHUB_REF_NAME}" \
             --generate-notes
