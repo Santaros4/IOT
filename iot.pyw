@@ -469,9 +469,14 @@ class ThumbGrid(QWidget):
         square = QRectF(rect.center().x() - size / 2, rect.top() + 10, size, size)
         pixmap, failed = app.thumb_pixmap(name)
         if pixmap is not None:
-            ratio = pixmap.devicePixelRatio()
-            w, h = pixmap.width() / ratio, pixmap.height() / ratio
-            painter.drawPixmap(QPointF(square.center().x() - w / 2, square.center().y() - h / 2), pixmap)
+            # Sized for the current zoom every time: thumbnails are cached by decode size, which is capped at the
+            # disk cache's 300 px, so on a scaled screen one cached thumbnail serves several zoom sizes.
+            dims = app.dims_cache.get((app.image_folder, name))
+            long_edge = min(size, max(dims)) if dims else size
+            scale = long_edge / max(1, pixmap.width(), pixmap.height())
+            w, h = pixmap.width() * scale, pixmap.height() * scale
+            painter.drawPixmap(QRectF(square.center().x() - w / 2, square.center().y() - h / 2, w, h), pixmap,
+                               QRectF(0, 0, pixmap.width(), pixmap.height()))
         else:
             box = QPainterPath()
             box.addRoundedRect(square.adjusted(size * 0.06, size * 0.06, -size * 0.06, -size * 0.06), 10, 10)
