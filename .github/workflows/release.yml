@@ -37,10 +37,10 @@ jobs:
         shell: bash
     steps:
       - name: Get the tagged code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -97,7 +97,7 @@ jobs:
           esac
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.label }}
           path: out/*
@@ -113,7 +113,7 @@ jobs:
       attestations: write   # store them
     steps:
       - name: Get the tagged code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Source zip
         run: |
@@ -124,7 +124,7 @@ jobs:
           mkdir -p release && mv "dist/${name}.zip" release/
 
       - name: Collect the builds
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release
           pattern: build-*
@@ -135,7 +135,7 @@ jobs:
           cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Attest where the files came from
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "release/*"
 
